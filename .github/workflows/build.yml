@@ -1,0 +1,56 @@
+name: Build Android APK
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+
+      - name: Install Flutter stable
+        uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - name: Generate Android platform files
+        run: flutter create --platforms=android --org com.madar.iptv .
+
+      - name: Configure Android permissions and app label
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          p = Path('android/app/src/main/AndroidManifest.xml')
+          text = p.read_text()
+          if 'android.permission.INTERNET' not in text:
+              text = text.replace('<application', '    <uses-permission android:name="android.permission.INTERNET" />\n    <application', 1)
+          if 'android:usesCleartextTraffic=' not in text:
+              text = text.replace('<application', '<application android:usesCleartextTraffic="true"', 1)
+          text = re.sub(r'android:label="[^"]*"', 'android:label="مدار IPTV"', text, count=1)
+          p.write_text(text)
+          PY
+
+      - name: Remove generated tests
+        run: rm -rf test
+
+      - name: Resolve packages
+        run: flutter pub get
+
+      - name: Build installable ARM64 APK
+        run: flutter build apk --debug --target-platform android-arm64
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: madar-iptv-arm64-apk
+          path: build/app/outputs/flutter-apk/app-debug.apk
+          if-no-files-found: error
+          retention-days: 14
